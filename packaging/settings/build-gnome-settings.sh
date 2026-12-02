@@ -19,8 +19,32 @@ srpm_name="$(rpm -q --qf '%{SOURCERPM}' gnome-control-center)"   # gnome-control
 nvr="${srpm_name%.src.rpm}"
 work="$(mktemp -d)"
 cd "$work"
-dnf5 download --source "$nvr" || dnf5 download --source gnome-control-center
-srpm="$(ls ./*.src.rpm | head -1)"
+
+# Fetch the source RPM. `dnf5 download` exits 0 even when it downloads
+# nothing (the exact build is gone from the source repos once Fedora ships a
+# newer update), so check for the file after every attempt instead of trusting
+# the exit status. Koji keeps the source of every Fedora build, so it is the
+# reliable place to get the exact version this image ships.
+have_srpm() { compgen -G "$work/*.src.rpm" >/dev/null; }
+dnf5 download --source --destdir "$work" "$nvr" || true
+if ! have_srpm; then
+  ver="$(rpm -q --qf '%{VERSION}' gnome-control-center)"
+  rel="$(rpm -q --qf '%{RELEASE}' gnome-control-center)"
+  koji_url="https://kojipkgs.fedoraproject.org/packages/gnome-control-center/${ver}/${rel}/src/${srpm_name}"
+  echo "dnf5 found no ${srpm_name}; fetching it from Koji: ${koji_url}"
+  curl -fL --retry 3 --retry-delay 10 -o "$work/$srpm_name" "$koji_url" || rm -f "$work/$srpm_name"
+fi
+if ! have_srpm; then
+  # Last resort: the newest source the repos have. It may be a newer version
+  # than the one installed; the build still works, but say so loudly.
+  echo "WARNING: exact source ${srpm_name} unavailable; using the newest gnome-control-center source" >&2
+  dnf5 download --source --destdir "$work" gnome-control-center || true
+fi
+if ! have_srpm; then
+  echo "ERROR: could not get any gnome-control-center source RPM (wanted ${srpm_name})" >&2
+  exit 1
+fi
+srpm="$(compgen -G "$work/*.src.rpm" | head -1)"
 echo "Rebuilding $srpm (installed: $nvr)"
 
 rpm -i --define "_topdir $top" "$srpm"

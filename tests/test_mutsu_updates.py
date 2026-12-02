@@ -320,6 +320,14 @@ class ImageWiringTests(unittest.TestCase):
                        "systemctl --global enable mutsu-update-notify.path", "uupd.timer"):
             self.assertIn(needle, text)
 
+    def test_settings_build_checks_the_source_rpm_arrived(self):
+        """dnf5 download exits 0 even when it downloads nothing, so the
+        build must look for the file and fall back to Koji's exact build."""
+        script = (ROOT / "packaging" / "settings" / "build-gnome-settings.sh").read_text()
+        self.assertNotIn('dnf5 download --source "$nvr" ||', script)
+        self.assertIn("have_srpm", script)
+        self.assertIn("kojipkgs.fedoraproject.org/packages/gnome-control-center/", script)
+
     def test_image_checks_update_signatures(self):
         text = (ROOT / "Containerfile").read_text()
         self.assertIn("install-image-trust.sh /tmp/mutsu-cosign.pub", text)
