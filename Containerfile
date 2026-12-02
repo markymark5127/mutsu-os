@@ -266,6 +266,11 @@ COPY packaging/memory/mutsu-swapfile.service /usr/lib/systemd/system/mutsu-swapf
 RUN chmod 0755 /usr/libexec/mutsu-os/ensure-swapfile.sh && \
     systemctl enable mutsu-swapfile.service
 
+### POWER
+# Sleep with s2idle rather than deep (S3), which sometimes never wakes up.
+# See packaging/power/.
+COPY packaging/power/50-mutsu-sleep.conf /usr/lib/systemd/sleep.conf.d/50-mutsu-sleep.conf
+
 ### MUTSU GNOME SHELL
 COPY --from=shell /out/ /tmp/mutsu-shell-out/
 COPY packaging/shell/mutsu-shell-overlay.conf /usr/lib/systemd/user/org.gnome.Shell@.service.d/mutsu-shell-overlay.conf
