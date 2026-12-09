@@ -107,6 +107,11 @@ build $target_image=image_name $tag=default_tag:
     PYTHONPATH=vendor/ai-desktop/src python3 -m compileall -q vendor/ai-desktop/src
 
     BUILD_ARGS=()
+    # The NVIDIA variant: BASE_IMAGE=ghcr.io/ublue-os/bazzite-gnome-nvidia-open:stable
+    # just build mutsu-os-nvidia (see the Containerfile's ARG BASE_IMAGE).
+    if [[ -n "${BASE_IMAGE:-}" ]]; then
+        BUILD_ARGS+=("--build-arg" "BASE_IMAGE=${BASE_IMAGE}")
+    fi
     LABELS=()
     if [[ -z "$(git status -s)" ]]; then
         GIT_SHA=$(git rev-parse --short HEAD)
@@ -126,7 +131,7 @@ build $target_image=image_name $tag=default_tag:
     LABELS+=("--label" "io.artifacthub.package.prerelease=false")
     LABELS+=("--label" "org.opencontainers.image.created=$(date -u +%Y\-%m\-%d\T%H\:%M\:%S\Z)")
     LABELS+=("--label" "org.opencontainers.image.description={{ image_desc }}")
-    LABELS+=("--label" "org.opencontainers.image.title={{ image_name }}")
+    LABELS+=("--label" "org.opencontainers.image.title=${target_image}")
     LABELS+=("--label" "org.opencontainers.image.vendor={{ repo_organization }}")
 
     # This actually builds the image!

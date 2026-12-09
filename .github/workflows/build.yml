@@ -30,9 +30,24 @@ concurrency:
 
 jobs:
   build_push:
-    name: Build and push image
+    name: Build and push ${{ matrix.image_suffix && 'NVIDIA image' || 'image' }}
     # Match the privileged disk-image job's tested runner generation.
     runs-on: ubuntu-24.04
+
+    # One image per graphics family, from the matching Bazzite GNOME base
+    # (Containerfile ARG BASE_IMAGE). Each is pushed as its own image name;
+    # mutsu-update-backend keeps installed systems on the one they run.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image_suffix: ""          # mutsu-os: AMD and Intel graphics
+            base_image: ghcr.io/ublue-os/bazzite-gnome:stable
+          - image_suffix: "-nvidia"   # mutsu-os-nvidia: NVIDIA RTX 20 / GTX 16 and newer
+            base_image: ghcr.io/ublue-os/bazzite-gnome-nvidia-open:stable
+
+    env:
+      BASE_IMAGE: ${{ matrix.base_image }}  # read by `just build`
 
     permissions:
       contents: read
@@ -116,7 +131,7 @@ jobs:
       - name: Image Name
         id: image-name
         run: |
-          IMAGE_NAME=$(just image_name)
+          IMAGE_NAME="$(just image_name)${{ matrix.image_suffix }}"
 
           echo "IMAGE_NAME=${IMAGE_NAME}" >> $GITHUB_ENV
 

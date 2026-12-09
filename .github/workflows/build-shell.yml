@@ -21,6 +21,13 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    # Both Mutsu images' bases (see the Containerfile's ARG BASE_IMAGE).
+    strategy:
+      fail-fast: false
+      matrix:
+        base_image:
+          - ghcr.io/ublue-os/bazzite-gnome:stable
+          - ghcr.io/ublue-os/bazzite-gnome-nvidia-open:stable
     steps:
       - uses: actions/checkout@v4
       - name: Free disk space
@@ -31,7 +38,7 @@ jobs:
         run: |
           mkdir -p out
           podman run --rm --privileged -v "$PWD:/src:Z" -w /src \
-            ghcr.io/ublue-os/bazzite-gnome:stable bash -euxc '
+            "${{ matrix.base_image }}" bash -euxc '
               dnf5 -y install glib2-devel
               bash packaging/shell/make-shell-overlay.sh /src/out/overlay
               python3 packaging/shell/bake-shell-theme.py \
@@ -44,6 +51,6 @@ jobs:
           for f in out/overlay/ui/*.js; do cp "$f" "/tmp/$(basename "$f" .js).mjs"; node --check "/tmp/$(basename "$f" .js).mjs"; done
       - uses: actions/upload-artifact@v4
         with:
-          name: mutsu-gnome-shell-overlay
+          name: mutsu-gnome-shell-overlay${{ contains(matrix.base_image, 'nvidia') && '-nvidia' || '' }}
           path: out/
           retention-days: 7

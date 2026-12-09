@@ -4,7 +4,11 @@
 # fresh installs follow `beta`, so nothing untested reaches a computer.
 # Once published, both live USBs (offline and online) are built from it.
 #
-# Tags on ghcr.io/<owner>/mutsu-os:
+# The NVIDIA RTX image (mutsu-os-nvidia, same commit) gets the same check and
+# its own `beta`, published right after; a failure there never holds back
+# mutsu-os. Live USBs are mutsu-os only for now.
+#
+# Tags on ghcr.io/<owner>/mutsu-os and ghcr.io/<owner>/mutsu-os-nvidia:
 #   beta                       the current Beta (moves every week)
 #   beta-<version>-<date>      this Beta, forever (rollback, bug reports)
 # Git tag / release: v<version>-beta.<date>  (version from packaging/release-version)
@@ -38,6 +42,8 @@ jobs:
       tag: ${{ steps.resolve.outputs.tag }}
       digest: ${{ steps.resolve.outputs.digest }}
       repo: ${{ steps.resolve.outputs.repo }}
+      nvidia_digest: ${{ steps.resolve.outputs.nvidia_digest }}
+      nvidia_repo: ${{ steps.resolve.outputs.nvidia_repo }}
     steps:
       - name: Resolve the exact commit's image
         id: resolve
@@ -50,10 +56,21 @@ jobs:
           digest="$(skopeo inspect --creds "${GITHUB_ACTOR}:${GH_TOKEN}" --format '{{.Digest}}' "docker://${repo}:${tag}")"
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "::error::No image for ${GITHUB_SHA}"; exit 1; }
           echo "Built ${repo}:${tag} (${digest})" >> "$GITHUB_STEP_SUMMARY"
+          # The NVIDIA image of the same commit. Missing is not fatal here:
+          # its own jobs below then fail without touching mutsu-os.
+          nvidia_repo="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/mutsu-os-nvidia"
+          nvidia_digest="$(skopeo inspect --creds "${GITHUB_ACTOR}:${GH_TOKEN}" --format '{{.Digest}}' "docker://${nvidia_repo}:${tag}" || true)"
+          if [[ "$nvidia_digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "Built ${nvidia_repo}:${tag} (${nvidia_digest})" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::No NVIDIA image for ${GITHUB_SHA}"; nvidia_digest=""
+          fi
           {
             echo "tag=${tag}"
             echo "digest=${digest}"
             echo "repo=${repo}"
+            echo "nvidia_digest=${nvidia_digest}"
+            echo "nvidia_repo=${nvidia_repo}"
           } >> "$GITHUB_OUTPUT"
 
   runtime:
@@ -64,6 +81,17 @@ jobs:
       packages: read
     with:
       image_tag: ${{ needs.image.outputs.tag }}
+
+  runtime-nvidia:
+    needs: image
+    if: needs.image.outputs.nvidia_digest != ''
+    uses: ./.github/workflows/gnome-runtime.yml
+    permissions:
+      contents: read
+      packages: read
+    with:
+      image_tag: ${{ needs.image.outputs.tag }}
+      image_name: mutsu-os-nvidia
 
   publish:
     name: Publish the Beta
@@ -120,27 +148,7 @@ jobs:
           KEY: cosign.pub
         run: |
           set -euo pipefail
-          work="$(mktemp -d)"
-          if ! skopeo copy --quiet --src-creds "${GITHUB_ACTOR}:${GH_TOKEN}" \
-              "docker://${REPO}:${DIGEST/:/-}.sig" "dir:${work}/sig"; then
-            echo "::error::${REPO}@${DIGEST} has no cosign signature; signed systems would refuse it"; exit 1
-          fi
-          python3 - "${work}/sig" "$DIGEST" "$REPO" "$KEY" <<'PY'
-          import base64, json, pathlib, subprocess, sys
-          root, digest, repo, key = pathlib.Path(sys.argv[1]), *sys.argv[2:]
-          for layer in json.loads((root / "manifest.json").read_text())["layers"]:
-              blob = root / layer["digest"].split(":", 1)[1]
-              critical = json.loads(blob.read_bytes())["critical"]
-              if (critical["image"]["docker-manifest-digest"], critical["identity"]["docker-reference"]) != (digest, repo):
-                  continue
-              sig = root / "signature"
-              sig.write_bytes(base64.b64decode(layer["annotations"]["dev.cosignproject.cosign/signature"]))
-              if subprocess.run(["openssl", "dgst", "-sha256", "-verify", key, "-signature", str(sig), str(blob)],
-                                capture_output=True).returncode == 0:
-                  sys.exit(0)
-          print(f"::error::{repo}@{digest} is not signed by {key}")
-          sys.exit(1)
-          PY
+          bash .github/scripts/require-cosign-signature.sh "$REPO" "$DIGEST" "$KEY"
           echo "Signature verified against cosign.pub" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Move the beta tag to the tested image
@@ -179,6 +187,8 @@ jobs:
 
           **Updating:** Settings → Software Updates installs it (computers follow the \`beta\` tag automatically).
           **This exact build:** \`${REPO}:beta-${VERSION}-${IMAGE_TAG#beta-}\` (\`${DIGEST}\`)
+          **NVIDIA RTX graphics:** \`${REPO}-nvidia:beta\` (RTX 20-series / GTX 16-series and newer), added
+          to this release once its own checks pass. Switch with \`sudo bootc switch --enforce-container-sigpolicy ${REPO}-nvidia:beta\`.
 
           **Live USB:** attached below about an hour after this release, once both have passed their boot tests.
           - \`mutsu-os-${NAME}-live.iso.7z.*\`: installs without internet (~21 GB, 32 GB+ USB stick).
@@ -196,6 +206,55 @@ jobs:
             --title "Mutsu OS ${VERSION} Beta (${PRETTY})" \
             --notes-file /tmp/notes.md \
             --generate-notes
+
+  publish-nvidia:
+    name: Publish the NVIDIA Beta
+    needs: [image, runtime-nvidia, publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write   # note it on the release
+      packages: write   # move mutsu-os-nvidia:beta
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Require the image's cosign signature
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ needs.image.outputs.nvidia_repo }}
+          DIGEST: ${{ needs.image.outputs.nvidia_digest }}
+          KEY: cosign.pub
+        run: bash .github/scripts/require-cosign-signature.sh "$REPO" "$DIGEST" "$KEY"
+
+      - name: Move the beta tag to the tested image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ needs.image.outputs.nvidia_repo }}
+          DIGEST: ${{ needs.image.outputs.nvidia_digest }}
+          BETA_TAG: ${{ needs.publish.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          creds="${GITHUB_ACTOR}:${GH_TOKEN}"
+          for tag in "$BETA_TAG" beta; do
+            skopeo copy --all --preserve-digests --src-creds "$creds" --dest-creds "$creds" \
+              "docker://${REPO}@${DIGEST}" "docker://${REPO}:${tag}"
+          done
+          moved="$(skopeo inspect --creds "$creds" --format '{{.Digest}}' "docker://${REPO}:beta")"
+          [[ "$moved" == "$DIGEST" ]] || { echo "::error::beta points at ${moved}, expected ${DIGEST}"; exit 1; }
+          echo "NVIDIA beta → ${DIGEST}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Note the NVIDIA build on the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE: ${{ needs.publish.outputs.release_tag }}
+          REPO: ${{ needs.image.outputs.nvidia_repo }}
+          DIGEST: ${{ needs.image.outputs.nvidia_digest }}
+          BETA_TAG: ${{ needs.publish.outputs.image_tag }}
+        run: |
+          set -euo pipefail
+          gh release view "$RELEASE" --json body --jq .body > /tmp/notes.md
+          printf '\n**NVIDIA build (checked):** `%s:%s` (`%s`)\n' "$REPO" "$BETA_TAG" "$DIGEST" >> /tmp/notes.md
+          gh release edit "$RELEASE" --notes-file /tmp/notes.md
 
   # Both live USBs for this Beta (offline ~21 GB, online ~5 GB). Each ends up
   # as an artifact on this run (mutsu-os-live-amd64, mutsu-os-live-online-amd64).

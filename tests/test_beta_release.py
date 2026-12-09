@@ -60,8 +60,27 @@ class BetaReleaseTests(unittest.TestCase):
         step = steps[check]
         self.assertEqual(step["env"]["KEY"], "cosign.pub")
         self.assertEqual(step["env"]["DIGEST"], "${{ needs.image.outputs.digest }}")
-        self.assertIn("openssl", step["run"])
-        self.assertIn("docker-manifest-digest", step["run"])
+        self.assertIn("require-cosign-signature.sh", step["run"])
+        script = (ROOT / ".github/scripts/require-cosign-signature.sh").read_text()
+        self.assertIn("openssl", script)
+        self.assertIn("docker-manifest-digest", script)
+
+    def test_nvidia_image_has_its_own_checked_beta(self):
+        jobs = self.wf["jobs"]
+        runtime = jobs["runtime-nvidia"]
+        self.assertEqual(runtime["uses"], "./.github/workflows/gnome-runtime.yml")
+        self.assertEqual(runtime["with"]["image_name"], "mutsu-os-nvidia")
+        self.assertEqual(runtime["with"]["image_tag"], "${{ needs.image.outputs.tag }}")
+        nvidia = jobs["publish-nvidia"]
+        self.assertEqual(set(nvidia["needs"]), {"image", "runtime-nvidia", "publish"})
+        # mutsu-os never waits on the NVIDIA image.
+        self.assertNotIn("runtime-nvidia", jobs["publish"]["needs"])
+        names = [s.get("name") for s in nvidia["steps"]]
+        self.assertLess(names.index("Require the image's cosign signature"),
+                        names.index("Move the beta tag to the tested image"))
+        sign = nvidia["steps"][names.index("Require the image's cosign signature")]
+        self.assertEqual(sign["env"]["DIGEST"], "${{ needs.image.outputs.nvidia_digest }}")
+        self.assertIn("mutsu-os-nvidia", self.text)
 
 
 

@@ -1,3 +1,11 @@
+# The Bazzite GNOME image Mutsu is built on. Every stage below uses the same
+# one, so the Settings and Shell pieces match the desktop they ship in.
+#   ghcr.io/ublue-os/bazzite-gnome:stable              -> mutsu-os (AMD/Intel)
+#   ghcr.io/ublue-os/bazzite-gnome-nvidia-open:stable  -> mutsu-os-nvidia
+#     (NVIDIA RTX 20-series / GTX 16-series and newer; open kernel modules)
+# build.yml's matrix passes it; `just build` reads $BASE_IMAGE.
+ARG BASE_IMAGE=ghcr.io/ublue-os/bazzite-gnome:stable
+
 # Allow build scripts to be referenced without being copied into the final image
 FROM scratch AS ctx
 COPY build_files /
@@ -6,7 +14,7 @@ COPY system_files /system_files
 # Mutsu's GNOME Settings: the base image's own gnome-control-center rebuilt
 # with Mutsu's pages (Software Updates). Built in a throwaway stage so the
 # compilers never reach the final image; only the RPMs are copied over.
-FROM ghcr.io/ublue-os/bazzite-gnome:stable AS settings
+FROM ${BASE_IMAGE} AS settings
 COPY packaging/settings/ /tmp/mutsu-settings/
 RUN bash /tmp/mutsu-settings/build-gnome-settings.sh /out
 
@@ -16,7 +24,7 @@ RUN bash /tmp/mutsu-settings/build-gnome-settings.sh /out
 # through a resource overlay), and its theme with Mutsu's
 # Japandi look and sage accent built in (there from the first frame, login
 # and lock screen included). Throwaway stage; only the results are copied.
-FROM ghcr.io/ublue-os/bazzite-gnome:stable AS shell
+FROM ${BASE_IMAGE} AS shell
 COPY packaging/shell/ /tmp/mutsu-shell/
 COPY branding/shell/japandi.css /tmp/mutsu-shell-css/japandi.css
 COPY branding/shell/login.css /tmp/mutsu-shell-css/login.css
@@ -31,7 +39,7 @@ RUN set -eux; \
         "/tmp/mutsu-shell-css/adaptive.css::/* ---- Mutsu sage accent"
 
 # Base Image
-FROM ghcr.io/ublue-os/bazzite-gnome:stable
+FROM ${BASE_IMAGE}
 RUN dnf5 install -y plymouth-plugin-script librsvg2-tools && test -f /usr/lib64/plymouth/script.so
 # Brand typeface (SIL OFL, from Fedora). Optional: if the package is
 # unavailable the build continues and GNOME keeps its default font.
