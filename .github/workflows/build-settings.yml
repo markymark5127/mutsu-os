@@ -21,6 +21,13 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    # Both Mutsu images' bases (see the Containerfile's ARG BASE_IMAGE).
+    strategy:
+      fail-fast: false
+      matrix:
+        base_image:
+          - ghcr.io/ublue-os/bazzite-gnome:stable
+          - ghcr.io/ublue-os/bazzite-gnome-nvidia-open:stable
     steps:
       - uses: actions/checkout@v4
       - name: Free disk space
@@ -31,7 +38,7 @@ jobs:
         run: |
           mkdir -p out
           podman run --rm --privileged -v "$PWD:/src:Z" -w /src \
-            ghcr.io/ublue-os/bazzite-gnome:stable bash -euxc '
+            "${{ matrix.base_image }}" bash -euxc '
               bash packaging/settings/build-gnome-settings.sh /src/out
               rpm2cpio out/gnome-control-center-[0-9]*.rpm | cpio -t 2>/dev/null | grep -E "gnome-mutsu-updates-panel.desktop"
               dnf5 -y install out/*.rpm
@@ -40,6 +47,6 @@ jobs:
             '
       - uses: actions/upload-artifact@v4
         with:
-          name: mutsu-gnome-settings-rpms
+          name: mutsu-gnome-settings-rpms${{ contains(matrix.base_image, 'nvidia') && '-nvidia' || '' }}
           path: out/*.rpm
           retention-days: 7

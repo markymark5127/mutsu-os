@@ -13,6 +13,7 @@ This repository is the **bootc image build**. The related [ai-desktop](https://g
 ## What this image currently includes
 
 - Built from `ghcr.io/ublue-os/bazzite-gnome:stable`. Visible branding is Mutsu; upstream technical IDs stay so updates remain compatible.
+- Two images from the same source: `mutsu-os` for AMD and Intel graphics, and `mutsu-os-nvidia` for NVIDIA RTX 20-series / GTX 16-series and newer (built from `bazzite-gnome-nvidia-open:stable`, NVIDIA driver included). Each follows its own `beta` channel; see [Install & recovery](docs/INSTALL_AND_RECOVERY.md#nvidia-graphics). The NVIDIA image is new and not yet tested on real NVIDIA hardware.
 - Mutsu OS identity in `os-release`, GNOME About icon, GDM greeter wordmark.
 - Mutsu terminal welcome banner, Mutsu `fastfetch` logo/system summary, and a default `mutsu` hostname; upgraded installations rename only an inherited `bazzite` hostname, never a custom machine name. Upstream image IDs and update tooling are intentionally unchanged.
 - Original Mutsu two-wave SVGs and **both 3840×2160 wallpapers**, installed in standard shared paths.

@@ -23,6 +23,10 @@ on:
         description: 'Published image tag to run against'
         default: latest
         required: true
+      image_name:
+        description: 'Image: mutsu-os, or mutsu-os-nvidia (NVIDIA RTX variant)'
+        default: mutsu-os
+        required: true
   # The weekly Beta release checks the exact image it just built.
   workflow_call:
     inputs:
@@ -30,10 +34,15 @@ on:
         description: 'Published image tag to run against'
         type: string
         required: true
+      image_name:
+        description: 'Image name (mutsu-os or mutsu-os-nvidia)'
+        type: string
+        required: false
+        default: mutsu-os
 
 # Skipped runs (a cancelled image build) must not cancel a real check.
 concurrency:
-  group: gnome-runtime-${{ github.event_name }}-${{ github.ref }}
+  group: gnome-runtime-${{ github.event_name }}-${{ github.ref }}-${{ inputs.image_name || 'mutsu-os' }}
   cancel-in-progress: true
 
 jobs:
@@ -55,10 +64,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGE_TAG: ${{ inputs.image_tag || 'latest' }}
+          # The NVIDIA variant runs here too: without a GPU its driver simply
+          # doesn't load, and the headless Shell check is the same.
+          IMAGE_NAME: ${{ inputs.image_name || 'mutsu-os' }}
         run: |
           set -euo pipefail
+          [[ "$IMAGE_NAME" == mutsu-os || "$IMAGE_NAME" == mutsu-os-nvidia ]] || {
+            echo "::error::image_name must be mutsu-os or mutsu-os-nvidia"; exit 1; }
           printf '%s' "$GH_TOKEN" | podman login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]'):$IMAGE_TAG"
+          image="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/${IMAGE_NAME}:$IMAGE_TAG"
           podman pull "$image"
           echo "IMAGE=$image" >> "$GITHUB_ENV"
 
@@ -79,6 +93,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: gnome-runtime-${{ github.run_id }}
+          name: gnome-runtime-${{ inputs.image_name || 'mutsu-os' }}-${{ github.run_id }}
           path: out/
           if-no-files-found: warn

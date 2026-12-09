@@ -152,6 +152,14 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(c("ghcr.io/markymark5127/mutsu-os"), "ghcr.io/markymark5127/mutsu-os:beta")
         self.assertEqual(c("localhost:5000/x/mutsu-os:latest-abc1234"), "localhost:5000/x/mutsu-os:beta")
         self.assertIsNone(c("ghcr.io/ublue-os/bazzite:stable"))   # someone else's image: leave it
+        # The NVIDIA variant follows its own beta, never the plain image's.
+        self.assertEqual(c("ghcr.io/markymark5127/mutsu-os-nvidia:latest"),
+                         "ghcr.io/markymark5127/mutsu-os-nvidia:beta")
+        self.assertEqual(c("ghcr.io/markymark5127/mutsu-os-nvidia@sha256:abc"),
+                         "ghcr.io/markymark5127/mutsu-os-nvidia:beta")
+        self.assertIsNone(self.b.switch_target(BOOTC_STATUS_OF("ghcr.io/markymark5127/mutsu-os-nvidia:beta")))
+        self.assertIsNone(c("ghcr.io/ublue-os/bazzite-gnome-nvidia-open:stable"))
+        self.assertIsNone(c("ghcr.io/someone/mutsu-os-fork:latest"))
         self.assertIsNone(self.b.switch_target(BOOTC_STATUS_OF("ghcr.io/markymark5127/mutsu-os:beta")))
         self.assertEqual(self.b.switch_target(BOOTC_STATUS_OF("ghcr.io/markymark5127/mutsu-os:latest")),
                          "ghcr.io/markymark5127/mutsu-os:beta")
@@ -327,7 +335,11 @@ class ImageWiringTests(unittest.TestCase):
         script = (ROOT / "packaging" / "install-image-trust.sh").read_text()
         name = next(l.split("=", 1)[1].strip() for l in (ROOT / "image-template.env").read_text().splitlines()
                     if l.startswith("IMAGE_NAME="))
-        self.assertIn(f"repo=ghcr.io/markymark5127/{name}\n", script)
+        repos_line = next(l for l in script.splitlines() if l.startswith("repos=("))
+        repos = repos_line[len("repos=("):-1].split()
+        self.assertIn(f"ghcr.io/markymark5127/{name}", repos)
+        # Every variant the updater follows is signature-checked, and no more.
+        self.assertEqual(sorted(r.rsplit("/", 1)[-1] for r in repos), sorted(load_backend().MUTSU_IMAGES))
         self.assertIn("sigstoreSigned", script)
         self.assertIn("use-sigstore-attachments: true", script)
         self.assertNotIn("cosign.pub", (ROOT / ".containerignore").read_text().split())

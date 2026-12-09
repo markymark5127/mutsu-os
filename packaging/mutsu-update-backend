@@ -17,7 +17,8 @@ Channel: Mutsu OS updates come only from the weekly Beta releases (the
 `beta` tag, moved by .github/workflows/beta-release.yml after the build and
 the GNOME runtime check pass). A system following anything else of Mutsu's
 (`latest`, a dated tag, or the exact digest an installer pinned) is moved
-onto `beta` by its next update; any other image is left alone.
+onto that same image's `beta` by its next update (mutsu-os and
+mutsu-os-nvidia each have their own); any other image is left alone.
 
 Signatures: CI signs every image; the image ships the key and a policy.json
 rule for it (install-image-trust.sh). Once that rule is on the booted system,
@@ -44,6 +45,8 @@ STATE = os.path.join(STATE_DIR, "state.json")
 # the background by default too; they apply at the next restart).
 AUTO_OFF = "/var/lib/mutsu-update/auto-install-off"
 CHANNEL = "beta"
+# Mutsu image names, one per variant (see build.yml's matrix).
+MUTSU_IMAGES = ("mutsu-os", "mutsu-os-nvidia")
 POLICY = "/etc/containers/policy.json"
 
 
@@ -125,14 +128,18 @@ def refresh_status(**extra) -> dict:
 def channel_image(ref: str) -> str | None:
     """The `beta` reference for a Mutsu image ref (None: not a Mutsu image).
 
-    ghcr.io/markymark5127/mutsu-os:latest       -> ...mutsu-os:beta
-    ghcr.io/markymark5127/mutsu-os@sha256:...   -> ...mutsu-os:beta
+    ghcr.io/markymark5127/mutsu-os:latest          -> ...mutsu-os:beta
+    ghcr.io/markymark5127/mutsu-os@sha256:...      -> ...mutsu-os:beta
+    ghcr.io/markymark5127/mutsu-os-nvidia:latest   -> ...mutsu-os-nvidia:beta
+
+    Each variant (MUTSU_IMAGES) keeps its own name: an NVIDIA system must
+    never be moved onto the image without the NVIDIA driver, or back.
     """
     name = (ref or "").split("@", 1)[0]
     last = name.rsplit("/", 1)[-1]
     if ":" in last:
         name = name.rsplit(":", 1)[0]
-    if not name.endswith("/mutsu-os"):
+    if name.rsplit("/", 1)[-1] not in MUTSU_IMAGES or "/" not in name:
         return None
     return f"{name}:{CHANNEL}"
 

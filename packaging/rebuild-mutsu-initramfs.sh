@@ -89,6 +89,17 @@ for kver in "${kernels[@]}"; do
     }
   fi
 
+  # NVIDIA variant: Bazzite's NVIDIA images load the driver from the
+  # initramfs (early KMS for the splash and the display). Keep it there.
+  if grep -Eq '/nvidia(-drm)?\.ko' "$candidate.vendor-list"; then
+    for mod in nvidia nvidia-drm; do
+      grep -Eq "/${mod}\.ko" "$candidate.list" || {
+        echo >&2 "FATAL: rebuilt initramfs lost the ${mod} module the vendor image had"
+        exit 1
+      }
+    done
+  fi
+
   mv -f -- "$candidate" "$img"
   rm -f -- "$candidate.list" "$candidate.vendor-list"
   echo "Mutsu Plymouth embedded in generic OSTree-safe initramfs for $kver."
